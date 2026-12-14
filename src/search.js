@@ -151,7 +151,6 @@
         if (!checkbox || checkbox.disabled) return;
         checkbox.click();
         input.focus({preventScroll: true});
-        input.select();
       }
     });
     // Bilibili loads the rows after displaying the dialog.

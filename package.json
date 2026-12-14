@@ -1,6 +1,6 @@
 {
   "name": "bilibili-favorite-search",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "B 站视频收藏夹实时搜索和键盘操作",
   "scripts": {

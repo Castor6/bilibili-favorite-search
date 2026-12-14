@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         B 站收藏夹快搜
 // @namespace    local.bili.favorite-search
-// @version      1.0.4
+// @version      1.0.5
 // @homepageURL  https://github.com/Castor6/bilibili-favorite-search
 // @downloadURL  https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.user.js
 // @updateURL    https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.meta.js
@@ -151,7 +151,6 @@
         if (!checkbox || checkbox.disabled) return;
         checkbox.click();
         input.focus({preventScroll: true});
-        input.select();
       }
     });
     // Bilibili loads the rows after displaying the dialog.

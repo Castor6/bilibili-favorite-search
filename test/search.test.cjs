@@ -172,7 +172,7 @@ test('partial search, arrows, multi-select and submit work across reopens', asyn
     assert.deepEqual(rows(), ['绘画入门']);
     key(' ');
     assert.equal(selected(), 1);
-    assert.equal(input.selectionEnd - input.selectionStart, 3);
+    assert.equal(input.selectionStart, input.selectionEnd);
     type('3dm');
     assert.equal(current(), '3D 模型');
     key(' ');
@@ -193,6 +193,21 @@ test('partial search, arrows, multi-select and submit work across reopens', asyn
     assert.equal(submissions(), i + 1);
     key('Escape');
     assert.equal(doc.querySelector('.bfq-bar'), null);
+  }
+});
+
+test('Space toggles a folder without selecting the query or moving the caret', async t => {
+  const {doc, open, type, key, selected} = setup(t);
+  const input = await open(undefined, ['光圈']);
+  type('gq');
+  for (const [position, checked] of [[2, 1], [1, 0]]) {
+    input.setSelectionRange(position, position);
+    assert.equal(key(' '), true);
+    assert.equal(selected(), checked);
+    assert.equal(doc.activeElement, input);
+    assert.equal(input.value, 'gq');
+    assert.equal(input.selectionStart, position);
+    assert.equal(input.selectionEnd, position);
   }
 });
 
