@@ -1,0 +1,142 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { JSDOM } = require('jsdom');
+const { name, version } = require('../package.json');
+const read = ext => readFileSync(require.resolve('../' + name + ext), 'utf8');
+const script = read('.user.js');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('the update manifest matches the bundled userscript', () => {
+  const metadata = read('.meta.js');
+  assert.ok(script.startsWith(metadata));
+  assert.ok(metadata.includes('@version      ' + version));
+  const prefix = 'https://raw.githubusercontent.com/Castor6/' + name + '/main/' + name;
+  assert.ok(metadata.includes('@updateURL    ' + prefix + '.meta.js'));
+  assert.ok(metadata.includes('@downloadURL  ' + prefix + '.user.js'));
+  assert.doesNotMatch(script, /127\.0\.0\.1|localhost|\/\* LIBRARY \*\//);
+});
+
+function setup(t) {
+  const { window } = new JSDOM('<!doctype html><body><textarea></textarea></body>', {
+    runScripts: 'outside-only'
+  });
+  t.after(() => window.close());
+  const doc = window.document;
+  const find = selector => doc.querySelector(selector);
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.eval(script);
+  const key = (key, opts = {}, type = 'keydown') => {
+    const event = new window.KeyboardEvent(type, {key, bubbles: true, cancelable: true, ...opts});
+    doc.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let submissions = 0;
+  async function open() {
+    const panel = doc.createElement('div');
+    panel.className = 'collection-m-exp';
+    panel.innerHTML = '<div class="title">添加到收藏夹<i class="close"></i></div>' +
+      '<div class="content"><ul></ul></div>' +
+      '<div class="bottom"><button class="submit-move" disabled>确定</button></div>';
+    doc.body.append(panel);
+    await flush();
+    const input = find('.bfq-bar input');
+    assert.equal(doc.activeElement, input);
+    find('.close').onclick = () => panel.remove();
+    find('button').onclick = () => submissions++;
+    panel.onchange = () => { find('button').disabled = !find(':checked'); };
+    const titles = ['绘画', '绘画入门', '3D 模型', '音乐', 'Example',
+      ...Array.from({length: 95}, (_, i) => '示例' + i)];
+    find('ul').innerHTML = titles.map(title =>
+      '<li><label><input type="checkbox"><span class="fav-title">' + title + '</span></label></li>'
+    ).join('');
+    await flush();
+    return input;
+  }
+  function type(value) {
+    const input = find('.bfq-bar input');
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', {bubbles: true}));
+  }
+  return {
+    doc, key, type, open,
+    rows: () => [...doc.querySelectorAll('li:not([data-bfq-hidden])')].map(row => row.textContent),
+    current: () => find('[data-bfq-active]')?.textContent,
+    selected: () => doc.querySelectorAll(':checked').length,
+    submissions: () => submissions
+  };
+}
+
+test('the opening E does not leak into search, and later e input works', async t => {
+  const {key, open, type, rows, current} = setup(t);
+  key('e');
+  const box = await open();
+  assert.equal(current(), undefined);
+  const insert = () => box.dispatchEvent(new box.ownerDocument.defaultView.InputEvent('beforeinput', {
+    data: 'e', inputType: 'insertText', bubbles: true, cancelable: true
+  }));
+  assert.equal(insert(), false);
+  key('e', {}, 'keyup');
+  key('e');
+  assert.equal(insert(), true);
+  type('ex');
+  assert.deepEqual(rows(), ['Example']);
+});
+
+test('partial search, arrows, multi-select and submit work across reopens', async t => {
+  const {key, open, type, rows, current, selected, submissions, doc} = setup(t);
+  for (let i = 0; i < 2; i++) {
+    const input = await open();
+    assert.equal(rows().length, 100);
+    key('Enter');
+    assert.equal(submissions(), i);
+    type('hh');
+    assert.deepEqual(rows(), ['绘画', '绘画入门']);
+    assert.equal(current(), '绘画');
+    key('ArrowDown');
+    assert.equal(current(), '绘画入门');
+    key('ArrowUp');
+    assert.equal(current(), '绘画');
+    type('hhr');
+    assert.deepEqual(rows(), ['绘画入门']);
+    key(' ');
+    assert.equal(selected(), 1);
+    assert.equal(input.selectionEnd - input.selectionStart, 3);
+    type('3dm');
+    assert.equal(current(), '3D 模型');
+    key(' ');
+    assert.equal(selected(), 2);
+    key(' ');
+    assert.equal(selected(), 1);
+    type('绘画');
+    assert.equal(rows().length, 2);
+    type('huihuaru');
+    assert.equal(current(), '绘画入门');
+    type('yy');
+    assert.equal(current(), '音乐');
+    type('zzz');
+    assert.equal(current(), undefined);
+    key(' ');
+    assert.equal(selected(), 1);
+    key('Enter');
+    assert.equal(submissions(), i + 1);
+    key('Escape');
+    assert.equal(doc.querySelector('.bfq-bar'), null);
+  }
+});
+
+test('IME choices do not submit and player shortcuts stay outside search', async t => {
+  const {doc, key, open, selected, submissions} = setup(t);
+  let playerKeys = 0;
+  doc.addEventListener('keydown', () => playerKeys++);
+  await open();
+  key(' ', {isComposing: true});
+  assert.equal(selected(), 0);
+  key(' ');
+  key('Enter', {isComposing: true});
+  assert.equal(submissions(), 0);
+  assert.equal(playerKeys, 0);
+  doc.querySelector('textarea').focus();
+  assert.equal(key(' '), false);
+  assert.equal(playerKeys, 1);
+});

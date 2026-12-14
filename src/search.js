@@ -1,0 +1,164 @@
+// ==UserScript==
+// @name         B 站收藏夹快搜
+// @namespace    local.bili.favorite-search
+// @version      {{version}}
+// @homepageURL  https://github.com/Castor6/bilibili-favorite-search
+// @downloadURL  https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.user.js
+// @updateURL    https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.meta.js
+// @description  按 E 打开原生收藏夹，实时搜索名称、拼音或首字母。↑↓ 移动，空格勾选，回车确定。
+// @match        https://www.bilibili.com/video/*
+// @run-at       document-start
+// @noframes
+// @grant        none
+// ==/UserScript==
+
+(() => {
+  'use strict';
+  const panelSelector = '.collection-m-exp';
+  const installed = new WeakSet();
+  const keys = new WeakMap();
+  const normalize = s => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
+  let dictionary, openingWithE = false;
+  window.addEventListener('blur', () => { openingWithE = false; });
+
+  function searchKeys(name) {
+    dictionary ??= loadPinyin();
+    const parts = dictionary.pinyin(name, {type: 'array', toneType: 'none'});
+    return [name, parts.map(part => part[0]).join(''), parts.join('')].map(normalize);
+  }
+
+  // Keep player hotkeys out of the search box, including while choosing IME candidates.
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    window.addEventListener(type, event => {
+      const handler = keys.get(event.target);
+      // The player can mount and focus our input before the E key produces text.
+      if (type === 'keydown' && !event.repeat) {
+        openingWithE = !handler && event.key.toLowerCase() === 'e' &&
+          !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey;
+      }
+      if (type === 'keyup' && event.key.toLowerCase() === 'e') openingWithE = false;
+      if (!handler) return;
+      event.stopImmediatePropagation();
+      if (openingWithE && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        return;
+      }
+      if (type === 'keydown' && !event.isComposing && event.keyCode !== 229) handler(event);
+    }, true);
+  }
+
+  function mount(panel) {
+    const header = panel.querySelector('.title');
+    if (!header || installed.has(panel)) return;
+    installed.add(panel);
+    const bar = document.createElement('div');
+    bar.className = 'bfq-bar';
+    bar.innerHTML = `<input type="text" autocomplete="off" spellcheck="false" placeholder="搜索收藏夹 · 名称 / 拼音 / 首字母" aria-label="搜索收藏夹"><span role="status"></span>`;
+    const input = bar.querySelector('input');
+    const count = bar.querySelector('span');
+    header.after(bar);
+    let active, visible = [], composing = false, navigating = false;
+    const cache = new Map();
+
+    function highlight(row) {
+      active?.removeAttribute('data-bfq-active');
+      active = row;
+      if (!row) return;
+      if (navigating || input.value) row.setAttribute('data-bfq-active', '');
+      row.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+
+    function render(reset = false) {
+      if (reset) navigating = false;
+      const query = normalize(input.value);
+      const titles = panel.querySelectorAll('li .fav-title');
+      visible = [];
+      for (const title of titles) {
+        const row = title.closest('li');
+        const name = title.title || title.textContent.trim();
+        if (query && !cache.has(name)) cache.set(name, searchKeys(name));
+        const match = !query || cache.get(name).some(value => value.includes(query));
+        row.toggleAttribute('data-bfq-hidden', !match);
+        if (match) visible.push(row);
+      }
+      count.textContent = !titles.length ? '…' : visible.length ? visible.length + '/' + titles.length : '无匹配';
+      highlight(!reset && visible.includes(active) ? active : visible[0]);
+    }
+
+    input.addEventListener('beforeinput', event => {
+      if (openingWithE && event.inputType === 'insertText' && /^[Ee]$/.test(event.data)) {
+        event.preventDefault();
+      }
+    });
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => { composing = false; render(true); });
+    input.addEventListener('input', () => { if (!composing) render(true); });
+    keys.set(input, event => {
+      if (composing || event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key;
+      if (!['ArrowDown', 'ArrowUp', ' ', 'Enter', 'Escape'].includes(key)) return;
+      event.preventDefault();
+      if (event.repeat && !key.startsWith('Arrow')) return;
+      if (key === 'Escape') {
+        panel.querySelector('.title .close')?.click();
+      } else if (key === 'Enter') {
+        const button = panel.querySelector('.bottom button.submit-move');
+        if (button && !button.disabled && !button.classList.contains('disable')) button.click();
+      } else if (active && panel.contains(active)) {
+        if (key === ' ') {
+          const checkbox = active.querySelector('input[type="checkbox"]');
+          if (!checkbox || checkbox.disabled) return;
+          checkbox.click();
+          input.focus({preventScroll: true});
+          input.select();
+        } else {
+          navigating = true;
+          const delta = key === 'ArrowDown' ? 1 : -1;
+          highlight(visible[(visible.indexOf(active) + delta + visible.length) % visible.length]);
+        }
+      }
+    });
+    // Bilibili loads the rows after displaying the dialog.
+    new MutationObserver(changes => {
+      if (changes.some(change => !bar.contains(change.target))) render();
+    }).observe(panel, {subtree: true, childList: true, characterData: true});
+    render(true);
+    input.focus({preventScroll: true});
+  }
+
+  function start() {
+    const style = document.createElement('style');
+    style.textContent = `
+    .collection-m-exp:has(.bfq-bar) {height:auto!important;max-height:94vh;overflow-y:auto}
+    .collection-m-exp .bfq-bar {position:relative;margin:12px 20px 4px;line-height:34px}
+    .collection-m-exp .bfq-bar input {display:block;box-sizing:border-box;width:100%;height:34px;
+      padding:0 59px 0 10px;font:13px system-ui;color:inherit;background:transparent;
+      border:1px solid #aeb7c1;border-radius:7px;outline:none}
+    .collection-m-exp .bfq-bar input:focus {border-color:#00aeec;box-shadow:0 0 0 2px #00aeec1a}
+    .collection-m-exp .bfq-bar span {position:absolute;right:10px;top:0;color:#87929c;font-size:12px;pointer-events:none}
+    .collection-m-exp li[data-bfq-hidden] {display:none!important}
+    .collection-m-exp li[data-bfq-active] {color:var(--brand_blue, #00aeec)}
+    `;
+    document.head.append(style);
+    document.querySelectorAll(panelSelector).forEach(mount);
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches(panelSelector)) mount(node);
+          else if (node.matches('.title') && node.parentElement?.matches(panelSelector)) mount(node.parentElement);
+          else if (node.firstElementChild) node.querySelectorAll(panelSelector).forEach(mount);
+        }
+      }
+    }).observe(document.body, {childList: true, subtree: true});
+  }
+  if (document.body && document.head) start();
+  else document.addEventListener('DOMContentLoaded', start, {once: true});
+
+  // Load the bundled dictionary locally only when a query is entered.
+  function loadPinyin() {
+    const exports = {}, module = {exports};
+    /* LIBRARY */
+    return module.exports;
+  }
+})();
