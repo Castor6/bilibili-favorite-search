@@ -32,7 +32,7 @@ function setup(t) {
     return event.defaultPrevented;
   };
   let submissions = 0;
-  async function open() {
+  async function open(beforeRows = () => {}) {
     const panel = doc.createElement('div');
     panel.className = 'collection-m-exp';
     panel.innerHTML = '<div class="title">添加到收藏夹<i class="close"></i></div>' +
@@ -45,6 +45,7 @@ function setup(t) {
     find('.close').onclick = () => panel.remove();
     find('button').onclick = () => submissions++;
     panel.onchange = () => { find('button').disabled = !find(':checked'); };
+    beforeRows();
     const titles = ['绘画', '绘画入门', '3D 模型', '音乐', 'Example',
       ...Array.from({length: 95}, (_, i) => '示例' + i)];
     find('ul').innerHTML = titles.map(title =>
@@ -71,7 +72,7 @@ test('the opening E does not leak into search, and later e input works', async t
   const {key, open, type, rows, current} = setup(t);
   key('e');
   const box = await open();
-  assert.equal(current(), undefined);
+  assert.equal(current(), '绘画');
   const insert = () => box.dispatchEvent(new box.ownerDocument.defaultView.InputEvent('beforeinput', {
     data: 'e', inputType: 'insertText', bubbles: true, cancelable: true
   }));
@@ -81,6 +82,44 @@ test('the opening E does not leak into search, and later e input works', async t
   assert.equal(insert(), true);
   type('ex');
   assert.deepEqual(rows(), ['Example']);
+});
+
+test('early arrows move on arrival without replaying Space or Enter', async t => {
+  const {doc, open, key, type, current, selected, submissions} = setup(t);
+  await open(() => {
+    assert.equal(doc.querySelector('.bfq-bar span').textContent, '加载中');
+    type('hh');
+    key('ArrowDown');
+    key(' ');
+    key('Enter');
+  });
+  assert.equal(current(), '绘画入门');
+  assert.equal(selected(), 0);
+  assert.equal(submissions(), 0);
+  key('ArrowUp');
+  assert.equal(current(), '绘画');
+  key('ArrowUp');
+  assert.equal(current(), '绘画入门');
+  key(' ');
+  assert.equal(doc.querySelector('input:checked').closest('li').textContent, current());
+});
+
+test('editing the query resets pending movement and an empty result stays empty', async t => {
+  const {open, key, type, current, rows} = setup(t);
+  await open(() => {
+    key('ArrowUp');
+    type('hh');
+  });
+  assert.equal(current(), '绘画');
+  key('Escape');
+  await open(() => {
+    type('zzz');
+    key('ArrowDown');
+  });
+  assert.equal(rows().length, 0);
+  assert.equal(current(), undefined);
+  type('hh');
+  assert.equal(current(), '绘画');
 });
 
 test('partial search, arrows, multi-select and submit work across reopens', async t => {

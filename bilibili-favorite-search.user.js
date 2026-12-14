@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         B 站收藏夹快搜
 // @namespace    local.bili.favorite-search
-// @version      1.0.2
+// @version      1.0.3
 // @homepageURL  https://github.com/Castor6/bilibili-favorite-search
 // @downloadURL  https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.user.js
 // @updateURL    https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.meta.js
@@ -57,7 +57,8 @@
     const input = bar.querySelector('input');
     const count = bar.querySelector('span');
     header.after(bar);
-    let active, visible = [], composing = false, navigating = false;
+    let active, visible = [], composing = false, navigating = openingWithE;
+    let loading = true, pendingMoves = 0;
     const cache = new Map();
 
     function highlight(row) {
@@ -68,10 +69,25 @@
       row.scrollIntoView({block: 'nearest', inline: 'nearest'});
     }
 
+    function move(delta) {
+      navigating = true;
+      if (loading) {
+        pendingMoves += delta;
+        return;
+      }
+      if (!visible.length) return;
+      const index = Math.max(0, visible.indexOf(active)) + delta;
+      highlight(visible[((index % visible.length) + visible.length) % visible.length]);
+    }
+
     function render(reset = false) {
-      if (reset) navigating = false;
+      if (reset) {
+        navigating = false;
+        pendingMoves = 0;
+      }
       const query = normalize(input.value);
       const titles = panel.querySelectorAll('li .fav-title');
+      loading = !titles.length;
       visible = [];
       for (const title of titles) {
         const row = title.closest('li');
@@ -81,8 +97,13 @@
         row.toggleAttribute('data-bfq-hidden', !match);
         if (match) visible.push(row);
       }
-      count.textContent = !titles.length ? '…' : visible.length ? visible.length + '/' + titles.length : '无匹配';
-      highlight(!reset && visible.includes(active) ? active : visible[0]);
+      count.textContent = loading ? '加载中' : visible.length ? visible.length + '/' + titles.length : '无匹配';
+      if (!loading && pendingMoves) {
+        move(pendingMoves);
+        pendingMoves = 0;
+      } else {
+        highlight(!reset && visible.includes(active) ? active : visible[0]);
+      }
     }
 
     input.addEventListener('beforeinput', event => {
@@ -101,28 +122,27 @@
       if (event.repeat && !key.startsWith('Arrow')) return;
       if (key === 'Escape') {
         panel.querySelector('.title .close')?.click();
+      } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+        move(key === 'ArrowDown' ? 1 : -1);
+      } else if (loading) {
+        // Never replay a toggle or a submission against unseen rows.
+        return;
       } else if (key === 'Enter') {
         const button = panel.querySelector('.bottom button.submit-move');
         if (button && !button.disabled && !button.classList.contains('disable')) button.click();
-      } else if (active && panel.contains(active)) {
-        if (key === ' ') {
-          const checkbox = active.querySelector('input[type="checkbox"]');
-          if (!checkbox || checkbox.disabled) return;
-          checkbox.click();
-          input.focus({preventScroll: true});
-          input.select();
-        } else {
-          navigating = true;
-          const delta = key === 'ArrowDown' ? 1 : -1;
-          highlight(visible[(visible.indexOf(active) + delta + visible.length) % visible.length]);
-        }
+      } else if (key === ' ' && active && panel.contains(active)) {
+        const checkbox = active.querySelector('input[type="checkbox"]');
+        if (!checkbox || checkbox.disabled) return;
+        checkbox.click();
+        input.focus({preventScroll: true});
+        input.select();
       }
     });
     // Bilibili loads the rows after displaying the dialog.
     new MutationObserver(changes => {
       if (changes.some(change => !bar.contains(change.target))) render();
     }).observe(panel, {subtree: true, childList: true, characterData: true});
-    render(true);
+    render();
     input.focus({preventScroll: true});
   }
 
@@ -137,7 +157,7 @@
     .collection-m-exp .bfq-bar input:focus {border-color:#00aeec;box-shadow:0 0 0 2px #00aeec1a}
     .collection-m-exp .bfq-bar span {position:absolute;right:10px;top:0;color:#87929c;font-size:12px;pointer-events:none}
     .collection-m-exp li[data-bfq-hidden] {display:none!important}
-    .collection-m-exp li[data-bfq-active] {color:var(--brand_blue, #00aeec)}
+    .collection-m-exp .content li[data-bfq-active] .fav-title {color:var(--brand_blue, #00aeec)!important}
     `;
     document.head.append(style);
     document.querySelectorAll(panelSelector).forEach(mount);
