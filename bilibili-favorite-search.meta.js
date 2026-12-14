@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         B 站收藏夹快搜
 // @namespace    local.bili.favorite-search
-// @version      1.0.3
+// @version      1.0.4
 // @homepageURL  https://github.com/Castor6/bilibili-favorite-search
 // @downloadURL  https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.user.js
 // @updateURL    https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.meta.js

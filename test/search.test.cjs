@@ -32,7 +32,7 @@ function setup(t) {
     return event.defaultPrevented;
   };
   let submissions = 0;
-  async function open(beforeRows = () => {}) {
+  async function open(beforeRows = () => {}, folders) {
     const panel = doc.createElement('div');
     panel.className = 'collection-m-exp';
     panel.innerHTML = '<div class="title">添加到收藏夹<i class="close"></i></div>' +
@@ -46,7 +46,7 @@ function setup(t) {
     find('button').onclick = () => submissions++;
     panel.onchange = () => { find('button').disabled = !find(':checked'); };
     beforeRows();
-    const titles = ['绘画', '绘画入门', '3D 模型', '音乐', 'Example',
+    const titles = folders ?? ['绘画', '绘画入门', '3D 模型', '音乐', 'Example',
       ...Array.from({length: 95}, (_, i) => '示例' + i)];
     find('ul').innerHTML = titles.map(title =>
       '<li><label><input type="checkbox"><span class="fav-title">' + title + '</span></label></li>'
@@ -67,6 +67,38 @@ function setup(t) {
     submissions: () => submissions
   };
 }
+
+test('pinyin starts at the first Han character and follows consecutive initials', async t => {
+  const {open, type, rows} = setup(t);
+  await open(undefined, ['光圈', '国画入门', '摄影', '风光', '阳光清晨', 'AI 光影']);
+  type('G');
+  assert.deepEqual(rows(), ['光圈', '国画入门', 'AI 光影']);
+  type('gq');
+  assert.deepEqual(rows(), ['光圈']);
+  type('gY');
+  assert.deepEqual(rows(), ['AI 光影']);
+  for (const query of ['q', 'hr', 'gr', 'ng', 'uang', 'quan']) {
+    type(query);
+    assert.deepEqual(rows(), [], query);
+  }
+  type('guangq');
+  assert.deepEqual(rows(), ['光圈']);
+});
+
+test('literal Chinese and English keywords still match anywhere in a name', async t => {
+  const {open, type, rows} = setup(t);
+  await open(undefined, ['日常摄影', 'AI 设计', 'Design notes', '我的 GIT 笔记']);
+  type('摄影');
+  assert.deepEqual(rows(), ['日常摄影']);
+  type('SiGn');
+  assert.deepEqual(rows(), ['Design notes']);
+  type('g');
+  assert.deepEqual(rows(), ['Design notes', '我的 GIT 笔记']);
+  type('sj');
+  assert.deepEqual(rows(), ['AI 设计']);
+  type('aisj');
+  assert.deepEqual(rows(), ['AI 设计']);
+});
 
 test('the opening E does not leak into search, and later e input works', async t => {
   const {key, open, type, rows, current} = setup(t);

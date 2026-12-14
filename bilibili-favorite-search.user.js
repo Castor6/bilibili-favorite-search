@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         B 站收藏夹快搜
 // @namespace    local.bili.favorite-search
-// @version      1.0.3
+// @version      1.0.4
 // @homepageURL  https://github.com/Castor6/bilibili-favorite-search
 // @downloadURL  https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.user.js
 // @updateURL    https://raw.githubusercontent.com/Castor6/bilibili-favorite-search/main/bilibili-favorite-search.meta.js
@@ -22,9 +22,25 @@
   window.addEventListener('blur', () => { openingWithE = false; });
 
   function searchKeys(name) {
+    const literal = normalize(name);
+    if (!/\p{Script=Han}/u.test(name)) return {literal, prefixes: []};
     dictionary ??= loadPinyin();
-    const parts = dictionary.pinyin(name, {type: 'array', toneType: 'none'});
-    return [name, parts.map(part => part[0]).join(''), parts.join('')].map(normalize);
+    const parts = dictionary.pinyin(name, {type: 'all', toneType: 'none'});
+    const han = parts.filter(part => part.isZh);
+    // Start at the first Chinese character, even after a Latin or numeric label.
+    const prefixes = [
+      han.map(part => part.first).join(''),
+      han.map(part => part.pinyin).join('')
+    ];
+    // Keep mixed abbreviations such as "3dm" for "3D 模型".
+    if (han.length !== parts.length) {
+      prefixes.push(normalize(parts.map(part => part.first).join('')));
+    }
+    return {literal, prefixes};
+  }
+
+  function matches({literal, prefixes}, query) {
+    return literal.includes(query) || prefixes.some(prefix => prefix.startsWith(query));
   }
 
   // Keep player hotkeys out of the search box, including while choosing IME candidates.
@@ -93,7 +109,7 @@
         const row = title.closest('li');
         const name = title.title || title.textContent.trim();
         if (query && !cache.has(name)) cache.set(name, searchKeys(name));
-        const match = !query || cache.get(name).some(value => value.includes(query));
+        const match = !query || matches(cache.get(name), query);
         row.toggleAttribute('data-bfq-hidden', !match);
         if (match) visible.push(row);
       }
